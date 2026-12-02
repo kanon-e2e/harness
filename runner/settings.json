@@ -1,5 +1,5 @@
 {
-  "$comment": "The harness's settings (harness #16, Kanon plan 0012 §5.2, §5.3, §7). Each is a value the harness holds, not a constant in code: runner/sizing.mjs derives max-parallel, the longest running time, the catalogue's cap and the janitor's two cut-offs from them, and tests/workflows.test.mjs holds e2e.yml's max-parallel and every job's timeout-minutes to them. Change a value here and the tests name each place that must follow. `$sources` says where each measured value came from.",
+  "$comment": "The harness's settings (harness #16, Kanon plan 0012 §5.2, §5.3, §7). Each is a value the harness holds, not a constant in code: runner/sizing.mjs derives max-parallel, the longest running time, the catalogue's cap and the janitor's two cut-offs from them, and tests/e2e-workflows.test.mjs holds e2e.yml's max-parallel and every job's timeout-minutes to them, and every line a workflow names the organisation, the harness, Kanon or the check run's name on to its setting (#189). Change a value here and the tests name each place that must follow. `$sources` says where each measured value came from.",
   "organisation": "kanon-e2e",
   "harness": "kanon-e2e/harness",
   "kanon": "yedeya-labs/kanon",
