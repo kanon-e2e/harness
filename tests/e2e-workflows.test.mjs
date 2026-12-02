@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { maxParallel, SETTINGS } from '../runner/sizing.mjs';
-import { readWorkflows, workflowText } from './helpers/workflows.mjs';
+import { TOPIC } from '../janitor/janitor.mjs';
+import { readWorkflows, workflowFiles, workflowText } from './helpers/workflows.mjs';
 
 /**
  * The end-to-end workflows' shape (Kanon plan 0012 §5.2, §5.3, §7; harness #16): `e2e.yml`'s jobs,
@@ -254,6 +255,58 @@ describe('the sizing and the timeouts follow runner/settings.json', () => {
   });
 });
 
+describe('the organisation, the harness, Kanon and the check run\'s name follow runner/settings.json (#189)', () => {
+  const { organisation: ORG, harness: HARNESS, kanon: KANON, checkName: CHECK } = SETTINGS;
+  const [KANON_OWNER, KANON_REPO] = KANON.split('/');
+  /** Each place a workflow repeats one of the four, by file: a fragment its line holds, built from the setting. */
+  const HELD = [
+    ['e2e.yml', `repos/${KANON}/check-runs -f name=${CHECK} `],
+    ['e2e.yml', `ORG: ${ORG}`],
+    ['e2e.yml', `owner: ${ORG}`],
+    ['e2e.yml', `owner: ${ORG}`],
+    ['e2e.yml', `"repos/${KANON}/contents/.github/workflows/release.yml?ref=$RELEASE"`],
+    ['e2e.yml', `[[ $issue =~ ^https://github\\.com/${HARNESS.replaceAll('.', '\\.')}/issues/[0-9]{1,10}$ ]]`],
+    ['e2e.yml', `"repos/${KANON}/check-runs/$ID"`],
+    ...PAIRS.map((pair) => [`e2e-${pair}-run.yml`, `owner: ${ORG}`]),
+    ...['model-key', 'author-label', 'author-dispatch'].map((pair) => [`e2e-${pair}-job.yml`, `REPOSITORY: ${ORG}/\${{ inputs.repository-name }}`]),
+    ['e2e-author-label-job.yml', `head=${ORG}:$HEAD`],
+    ['upgrade-signal.yml', `kanon='${KANON}'`],
+    ['upgrade-signal.yml', `"github:${KANON}#$pins"`],
+  ];
+  const token = (v) => new RegExp(`(?<![\\w.-])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  const VALUES = [ORG, HARNESS, KANON, CHECK].map(token);
+  // Not one of the four, though it reads as the organisation's name: the janitor's topic, and
+  // the pins of Kanon's callers, which GitHub reads before any expression and Kanon's upgrade rewrites.
+  const NOT_A_SETTING = [new RegExp(`names\\[\\]=${TOPIC}'|the ${TOPIC} topic`), new RegExp(`^(- )?uses: ${KANON}/`)];
+
+  it('MUTATION: every line a workflow names one of them on is a place held here, and each place holds the setting\'s value', () => {
+    const found = workflowFiles().flatMap((f) => workflowText(f).split('\n').map((l) => l.trim())
+      .filter((l) => !l.startsWith('#') && VALUES.some((v) => v.test(l)) && !NOT_A_SETTING.some((n) => n.test(l)))
+      .map((l) => [f, l]));
+    expect(found.length).toBeGreaterThan(10);
+    const unheld = [...HELD];
+    const stray = found.filter(([f, l]) => {
+      const i = unheld.findIndex(([hf, fragment]) => hf === f && l.includes(fragment));
+      if (i === -1) return true;
+      unheld.splice(i, 1);
+      return false;
+    });
+    // `stray`: a line naming one of them that no test holds; `unheld`: a place that doesn't say the setting's value.
+    expect({ stray, unheld }).toEqual({ stray: [], unheld: [] });
+  });
+
+  it('the Reporter\'s two mints are for Kanon\'s repository, and every other mint is for the organisation', () => {
+    const mints = Object.entries(docs).flatMap(([f, doc]) => Object.entries(doc.jobs ?? {}).flatMap(([job, j]) => (j.steps ?? [])
+      .filter((s) => TOKEN_ACTION.test(s.uses ?? '')).map((s) => [`${f} ${job}`, s.with])));
+    const reporter = mints.filter(([, w]) => w['app-id'] === '${{ secrets.REPORTER_APP_ID }}');
+    expect(reporter.map(([at]) => at)).toEqual(['e2e.yml start', 'e2e.yml report']);
+    for (const [at, w] of reporter) expect(w, at).toMatchObject({ owner: KANON_OWNER, repositories: KANON_REPO });
+    const others = mints.filter(([, w]) => w['app-id'] !== '${{ secrets.REPORTER_APP_ID }}');
+    expect(others.length).toBeGreaterThan(PAIRS.length);
+    for (const [at, w] of others) expect(w.owner, at).toBe(ORG);
+  });
+});
+
 describe('each pair: a `mint` that holds the key, and a job handed only the token (Kanon\'s spine)', () => {
   for (const pair of PAIRS) {
     it(`e2e-${pair}-run.yml mints in \`e2e\`, seals, and calls its job with the token`, () => {
@@ -264,7 +317,7 @@ describe('each pair: a `mint` that holds the key, and a job handed only the toke
       expect(mint.permissions).toEqual({});
       expect(mint.steps).toHaveLength(2);
       expect(mint.steps[0].uses).toMatch(TOKEN_ACTION);
-      expect(mint.steps[0].with).toMatchObject({ 'app-id': `\${{ secrets.${KEY_OF(pair)}_APP_ID }}`, 'private-key': `\${{ secrets.${KEY_OF(pair)}_APP_KEY }}`, owner: 'kanon-e2e', 'skip-token-revoke': 'true' });
+      expect(mint.steps[0].with).toMatchObject({ 'app-id': `\${{ secrets.${KEY_OF(pair)}_APP_ID }}`, 'private-key': `\${{ secrets.${KEY_OF(pair)}_APP_KEY }}`, owner: SETTINGS.organisation, 'skip-token-revoke': 'true' });
       expect(mint.steps[1].run).toMatch(/od -An -v -tx1/);
       expect(mint.outputs.attempt).toBe('${{ github.run_attempt }}');
       expect(job).toMatchObject({ needs: 'mint', if: '${{ !cancelled() }}', uses: `./.github/workflows/e2e-${pair}-job.yml` });

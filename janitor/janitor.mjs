@@ -18,7 +18,7 @@ import { retrying } from '../runner/lib/retry.mjs';
 import { hours, janitorCutoffs, SETTINGS } from '../runner/sizing.mjs';
 
 export const CUTOFFS = Object.freeze(janitorCutoffs());
-const TOPIC = 'kanon-e2e';
+export const TOPIC = 'kanon-e2e';
 const FAILED = 'kanon-e2e-failed';
 const DAY_MINUTES = 24 * 60;
 
