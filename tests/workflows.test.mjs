@@ -119,8 +119,9 @@ const KANON_LANE = /^yedeya-labs\/kanon\/\.github\/workflows\/[\w.-]+\.ya?ml@[\w
 const isKanonLaneCall = (job) => {
   if (!KANON_LANE.test(String(job?.uses ?? ''))) return false;
   if (job.steps !== undefined || job.env !== undefined || job.environment !== undefined) return false;
-  const secrets = job.secrets ?? {};
+  const { secrets = {}, ...rest } = job;
   if (typeof secrets !== 'object') return false; // `secrets: inherit`
+  if (SECRET.test(JSON.stringify(rest))) return false; // a secret in its `with:` or `if:` (#195)
   return Object.entries(secrets).every(([k, v]) => v === `\${{ secrets.${k} }}`);
 };
 /** Every workflow that runs on a pull-request event and reads a secret outside a Kanon lane call. */
@@ -252,8 +253,10 @@ describe('the checks catch what they are for', () => {
       'd.yml': { on: { pull_request_target: null }, jobs: { t: { ...lane, secrets: { JUDGE_APP_ID: '${{ secrets.DRIVER_APP_ID }}' } } } },
       'e.yml': { on: { pull_request: null }, jobs: { t: { ...lane, uses: 'someone/else/.github/workflows/x.yml@v1' } } },
       'f.yml': { on: { pull_request: null }, jobs: { t: { ...lane, environment: 'e2e' } } },
-      'ok-lane.yml': { on: { pull_request_target: null }, jobs: { t: lane } },
+      'g.yml': { on: { pull_request_target: null }, jobs: { t: { ...lane, with: { note: '${{ secrets.DRIVER_APP_KEY }}' } } } },
+      'h.yml': { on: { pull_request: null }, jobs: { t: { ...lane, if: "${{ secrets.X != '' }}" } } },
+      'ok-lane.yml': { on: { pull_request_target: null }, jobs: { t: { ...lane, with: { pr: '${{ inputs.pr }}' } } } },
       'ok-push.yml': { on: { push: null }, jobs: { t: { steps: [{ run: 'x', env: { T: '${{ secrets.X }}' } }] } } },
-    }).map((l) => l.split(' ')[0])).toEqual(['a.yml', 'b.yml', 'c.yml', 'd.yml', 'e.yml', 'f.yml']);
+    }).map((l) => l.split(' ')[0])).toEqual(['a.yml', 'b.yml', 'c.yml', 'd.yml', 'e.yml', 'f.yml', 'g.yml', 'h.yml']);
   });
 });
