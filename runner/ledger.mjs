@@ -26,7 +26,8 @@
 //
 // A RESULT IS EVIDENCE, NOT PROOF (harness #24): a `kanon` job's code can upload a result under any
 // scenario's name in its own run. A planted low `costUsd` would make the ledger expect less. The
-// lane's own ceiling still holds each run.
+// lane's own ceiling still holds each run. It reads no other run's: only `e2e.yml`'s, on the
+// harness's own `main`, as burn-in does, so no other workflow and no fork's `main` can plant one (#207).
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,6 +38,7 @@ import { SETTINGS } from './sizing.mjs';
 
 const H = `repos/${SETTINGS.harness}`;
 const RESULT_SCHEMA = 'kanon-e2e-result/v1';
+const WORKFLOW = '.github/workflows/e2e.yml';
 
 /** Whether a scenario uses the real model, as `plan`'s `model-scenarios` reads it. @param {{ claude?: string, tier?: string }} s */
 export const isModel = (s) => s.claude === 'subscription' || s.tier === 'model';
@@ -123,8 +125,10 @@ export const downloadJson = async (ctx, runId, name, file) => {
 
 /**
  * A scenario's recorded costs, newest first, at most `historyRuns`: from the `costUsd` of its
- * `kanon-e2e-result-<scenario>` artifacts on runs of `main`, unexpired. A result with no cost (the
- * scenario ended before its lane's row was read) is no history.
+ * `kanon-e2e-result-<scenario>` artifacts on `e2e.yml`'s runs of the harness's own `main`, unexpired.
+ * A fork's pull request from its `main` reads as a run on `main` too, so the head repository is held
+ * to the run's own (#207). A result with no cost (the scenario ended before its lane's row was
+ * read) is no history.
  * @param {import('./lib/gh.mjs').GhContext} ctx @param {string} id
  * @param {{ download?: typeof downloadJson }} [deps]
  */
@@ -138,6 +142,8 @@ export async function recordedCosts(ctx, id, { download = downloadJson } = {}) {
   const costs = [];
   for (const a of list) {
     if (costs.length >= SETTINGS.ledger.historyRuns) break;
+    const run = await api(ctx, `${H}/actions/runs/${Number(a.workflow_run.id)}`);
+    if (run?.path !== WORKFLOW || run.head_branch !== 'main' || run.head_repository?.id == null || run.head_repository.id !== run.repository?.id) continue;
     const r = await download(ctx, Number(a.workflow_run.id), name, 'result.json');
     if (r?.schema === RESULT_SCHEMA && r.scenario === id && typeof r.costUsd === 'number' && Number.isFinite(r.costUsd) && r.costUsd >= 0) costs.push(r.costUsd);
   }

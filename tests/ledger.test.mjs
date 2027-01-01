@@ -137,8 +137,13 @@ describe('the history: each scenario\'s recorded costs, from its result artifact
   const NAME = 'kanon-e2e-result-review-real';
   const art = (run, minutesAgo, more = {}) => ({ name: NAME, workflow_run: { id: run, head_branch: 'main' }, expired: false, created_at: new Date(Date.parse('2026-10-20T12:00:00Z') - minutesAgo * 60_000).toISOString(), ...more });
   const result = (costUsd, more = {}) => ({ schema: 'kanon-e2e-result/v1', scenario: 'review-real', result: 'pass', costUsd, ...more });
-  const read = (artifacts, byRun) => {
-    const g = stubGh({ [`GET ${H}/actions/artifacts?name=${NAME}&per_page=100`]: [{ total_count: artifacts.length, artifacts }] });
+  /** The run an artifact came from: by default, one of `e2e.yml`'s on the harness's own `main`. */
+  const run = (id, more = {}) => ({ id, path: '.github/workflows/e2e.yml', head_branch: 'main', repository: { id: 7 }, head_repository: { id: 7 }, ...more });
+  const read = (artifacts, byRun, runs = {}) => {
+    const g = stubGh({
+      [`GET ${H}/actions/artifacts?name=${NAME}&per_page=100`]: [{ total_count: artifacts.length, artifacts }],
+      ...Object.fromEntries(artifacts.map((a) => [`GET ${H}/actions/runs/${a.workflow_run.id}`, runs[a.workflow_run.id] ?? run(a.workflow_run.id)])),
+    });
     const downloaded = [];
     const download = async (_ctx, run, name, file) => {
       downloaded.push([run, name, file]);
@@ -161,6 +166,23 @@ describe('the history: each scenario\'s recorded costs, from its result artifact
       1: result(undefined), 2: result(0.5, { scenario: 'other' }), 3: { costUsd: 0.5 }, 4: result(-1), 5: result(0.7),
     });
     expect(await costs).toEqual([0.7]);
+  });
+
+  it('reads only `e2e.yml`\'s runs on the harness\'s own `main`: not a fork\'s `main`, nor another workflow (#207)', async () => {
+    const { costs, downloaded } = read(
+      [art(1, 1), art(2, 2), art(3, 3), art(4, 4)],
+      { 1: result(0), 2: result(0), 3: result(9), 4: result(0.4) },
+      {
+        // A fork's pull request from its `main`: GitHub names the fork's branch as the run's.
+        1: run(1, { path: '.github/workflows/ci.yml', head_repository: { id: 8 } }),
+        // The same, with the fork's own copy of e2e.yml taught to run on a pull request.
+        2: run(2, { head_repository: { id: 8 } }),
+        // Another workflow on the harness's main.
+        3: run(3, { path: '.github/workflows/ci.yml' }),
+      },
+    );
+    expect(await costs).toEqual([0.4]);
+    expect(downloaded).toEqual([[4, NAME, 'result.json']]);
   });
 
   it('stops at ten recorded costs', async () => {
