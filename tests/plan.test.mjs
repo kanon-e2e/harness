@@ -43,6 +43,8 @@ const results = (id, costs) => [{ total_count: costs.length, artifacts: costs.ma
 const world = ({ checks = [], candidateRuns = [], inFlight = [], nightlyRecord = null, nightlyRun = 5, main = MAIN, rels = releases('candidate-v0.42.0', 'v0.41.0'), history = [] } = {}) => ({
   [`GET ${H}/actions/artifacts?name=kanon-e2e-result-review-real&per_page=100`]: results('review-real', history),
   [DOWNLOADS]: Object.fromEntries(history.map((cost, i) => [500 + i, { schema: 'kanon-e2e-result/v1', scenario: 'review-real', result: 'pass', costUsd: cost }])),
+  // Each came from `e2e.yml`'s run on the harness's own `main` (#207).
+  ...Object.fromEntries(history.map((_, i) => [`GET ${H}/actions/runs/${500 + i}`, { id: 500 + i, path: '.github/workflows/e2e.yml', head_branch: 'main', repository: { id: 7 }, head_repository: { id: 7 } }])),
   [`GET ${K}/releases?per_page=100`]: rels,
   [`GET ${K}/commits/candidate-v0.42.0`]: { sha: SHA },
   [`GET ${K}/commits/v0.41.0`]: { sha: 'b'.repeat(40) },
